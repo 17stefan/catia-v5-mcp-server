@@ -7,9 +7,47 @@ Contact, Offset, Angle), move components, and manage the product tree.
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from catia_mcp.connection import CATIAConnection
+
+# Position.GetComponents fills a caller-owned array; through pywin32 late
+# binding the array (and the returned tuple) stays all zeros on V5-6R2022
+# (DELMIA B32), so the position is read inside CATIA via VBScript instead.
+# Matrix layout: [0:3] X axis, [3:6] Y axis, [6:9] Z axis, [9:12] origin (mm).
+_POSITION_VBS = """
+Function catia_mcp_pos(oProduct)
+    Dim m(11)
+    oProduct.Position.GetComponents m
+    catia_mcp_pos = m
+End Function
+"""
+
+_IDENTITY = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+
+
+def _rotation(rx_deg: float, ry_deg: float, rz_deg: float) -> list[list[float]]:
+    """Rotation matrix R = Rz * Ry * Rx (row-major), angles in degrees."""
+    rx, ry, rz = (math.radians(a) for a in (rx_deg, ry_deg, rz_deg))
+    cx, sx = math.cos(rx), math.sin(rx)
+    cy, sy = math.cos(ry), math.sin(ry)
+    cz, sz = math.cos(rz), math.sin(rz)
+    return [
+        [cy * cz, cz * sx * sy - cx * sz, sx * sz + cx * cz * sy],
+        [cy * sz, cx * cz + sx * sy * sz, cx * sy * sz - cz * sx],
+        [-sy, cy * sx, cx * cy],
+    ]
+
+
+def _euler_deg(m: list[float]) -> tuple[float, float, float]:
+    """(rx, ry, rz) in degrees for R = Rz * Ry * Rx stored column-wise in m[0:9]."""
+    r00, r10, r20 = m[0], m[1], m[2]
+    r21, r22 = m[5], m[8]
+    ry = -math.asin(max(-1.0, min(1.0, r20)))
+    rz = math.atan2(r10, r00)
+    rx = math.atan2(r21, r22)
+    return tuple(round(math.degrees(a), 3) + 0.0 for a in (rx, ry, rz))
 
 
 class AssemblyTools:
@@ -188,8 +226,36 @@ class AssemblyTools:
                 },
             },
             {
+                "name": "catia_set_component_position",
+                "description": (
+                    "Place a component at an ABSOLUTE position and orientation in the active "
+                    "assembly (replaces its current placement). Position in mm, rotations in "
+                    "degrees, applied as Rz * Ry * Rx about the component's own origin. "
+                    "Use this for factory layouts: x/y on the floor, rz for the heading."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "component_name": {
+                            "type": "string",
+                            "description": "Name of the component to place",
+                        },
+                        "x": {"type": "number", "description": "Origin X (mm)", "default": 0},
+                        "y": {"type": "number", "description": "Origin Y (mm)", "default": 0},
+                        "z": {"type": "number", "description": "Origin Z (mm)", "default": 0},
+                        "rx": {"type": "number", "description": "Rotation around X (degrees)", "default": 0},
+                        "ry": {"type": "number", "description": "Rotation around Y (degrees)", "default": 0},
+                        "rz": {"type": "number", "description": "Rotation around Z (degrees)", "default": 0},
+                    },
+                    "required": ["component_name"],
+                },
+            },
+            {
                 "name": "catia_list_components",
-                "description": "List all components in the active assembly/product with their names and positions.",
+                "description": (
+                    "List all components in the active assembly/product with their names, "
+                    "positions (mm) and rotations (degrees, Rz * Ry * Rx)."
+                ),
                 "inputSchema": {
                     "type": "object",
                     "properties": {},
@@ -221,6 +287,8 @@ class AssemblyTools:
                 return self._angle_constraint(arguments)
             case "catia_move_component":
                 return self._move_component(arguments)
+            case "catia_set_component_position":
+                return self._set_component_position(arguments)
             case "catia_list_components":
                 return self._list_components()
             case "catia_list_constraints":
@@ -362,62 +430,78 @@ class AssemblyTools:
             f"'{args['component2']}' ({args['element2']}).{note}"
         )
 
-    def _move_component(self, args: dict[str, Any]) -> str:
-        import math
-        product = self.conn.get_active_product()
-        component = product.Products.Item(args["component_name"])
-
-        # Get the current position matrix (4x3 = 12 values in CATIA)
-        position = component.Position
+    def _read_position(self, component: Any) -> list[float]:
+        """Current 12-value position matrix of a component (see _POSITION_VBS)."""
+        try:
+            raw = self.conn.app.SystemService.Evaluate(
+                _POSITION_VBS, 0, "catia_mcp_pos", [component]
+            )
+            matrix = [float(v) for v in raw]
+            if len(matrix) == 12:
+                return matrix
+        except Exception:
+            pass
+        # Fallback: direct call (works on releases where pywin32 gets the array back)
         matrix = [0.0] * 12
-        position.GetComponents(matrix)
+        result = component.Position.GetComponents(matrix)
+        if isinstance(result, (list, tuple)) and len(result) == 12:
+            matrix = [float(v) for v in result]
+        return matrix
 
-        # Apply translation (values 9, 10, 11 are tx, ty, tz)
-        matrix[9] += args.get("tx", 0)
-        matrix[10] += args.get("ty", 0)
-        matrix[11] += args.get("tz", 0)
-
-        # Apply rotations if specified (simplified: sequential Euler rotations)
-        rx = math.radians(args.get("rx", 0))
-        ry = math.radians(args.get("ry", 0))
-        rz = math.radians(args.get("rz", 0))
-
-        if rx != 0 or ry != 0 or rz != 0:
-            # Build rotation matrix (Rz * Ry * Rx convention)
-            cx, sx = math.cos(rx), math.sin(rx)
-            cy, sy = math.cos(ry), math.sin(ry)
-            cz, sz = math.cos(rz), math.sin(rz)
-
-            # Rotation matrix components
-            r00 = cy * cz
-            r01 = cz * sx * sy - cx * sz
-            r02 = sx * sz + cx * cz * sy
-            r10 = cy * sz
-            r11 = cx * cz + sx * sy * sz
-            r12 = cx * sy * sz - cz * sx
-            r20 = -sy
-            r21 = cy * sx
-            r22 = cx * cy
-
-            # Apply to current rotation (first 9 elements)
-            old = matrix[:9]
-            matrix[0] = r00 * old[0] + r01 * old[3] + r02 * old[6]
-            matrix[1] = r00 * old[1] + r01 * old[4] + r02 * old[7]
-            matrix[2] = r00 * old[2] + r01 * old[5] + r02 * old[8]
-            matrix[3] = r10 * old[0] + r11 * old[3] + r12 * old[6]
-            matrix[4] = r10 * old[1] + r11 * old[4] + r12 * old[7]
-            matrix[5] = r10 * old[2] + r11 * old[5] + r12 * old[8]
-            matrix[6] = r20 * old[0] + r21 * old[3] + r22 * old[6]
-            matrix[7] = r20 * old[1] + r21 * old[4] + r22 * old[7]
-            matrix[8] = r20 * old[2] + r21 * old[5] + r22 * old[8]
-
-        position.SetComponents(matrix)
+    def _write_position(self, component: Any, matrix: list[float]) -> None:
+        component.Position.SetComponents([float(v) for v in matrix])
         self.conn.refresh_display()
 
+    def _move_component(self, args: dict[str, Any]) -> str:
+        """Relative move: rotate about the component's own origin, then translate."""
+        product = self.conn.get_active_product()
+        component = product.Products.Item(args["component_name"])
+        matrix = self._read_position(component)
+
+        axes = matrix[:9]
+        if not any(abs(v) > 1e-12 for v in axes):
+            # Degenerate (all-zero) rotation, e.g. written by an earlier buggy
+            # move: start again from the identity orientation.
+            axes = list(_IDENTITY)
+
+        rot = _rotation(args.get("rx", 0), args.get("ry", 0), args.get("rz", 0))
+        new_axes: list[float] = []
+        for j in range(3):  # each stored axis is a column vector of the orientation
+            a = axes[3 * j:3 * j + 3]
+            new_axes.extend(sum(rot[i][k] * a[k] for k in range(3)) for i in range(3))
+
+        origin = [
+            matrix[9] + args.get("tx", 0),
+            matrix[10] + args.get("ty", 0),
+            matrix[11] + args.get("tz", 0),
+        ]
+        self._write_position(component, new_axes + origin)
         return (
             f"Component '{args['component_name']}' moved: "
             f"T=({args.get('tx', 0)}, {args.get('ty', 0)}, {args.get('tz', 0)}) mm, "
-            f"R=({args.get('rx', 0)}, {args.get('ry', 0)}, {args.get('rz', 0)})°"
+            f"R=({args.get('rx', 0)}, {args.get('ry', 0)}, {args.get('rz', 0)}) deg. "
+            f"{self._describe(self._read_position(component))}"
+        )
+
+    def _set_component_position(self, args: dict[str, Any]) -> str:
+        """Absolute placement: orientation R = Rz * Ry * Rx, origin (x, y, z)."""
+        product = self.conn.get_active_product()
+        component = product.Products.Item(args["component_name"])
+        rot = _rotation(args.get("rx", 0), args.get("ry", 0), args.get("rz", 0))
+        axes = [rot[i][j] for j in range(3) for i in range(3)]  # column-wise
+        origin = [args.get("x", 0), args.get("y", 0), args.get("z", 0)]
+        self._write_position(component, axes + origin)
+        return (
+            f"Component '{args['component_name']}' placed. "
+            f"{self._describe(self._read_position(component))}"
+        )
+
+    @staticmethod
+    def _describe(matrix: list[float]) -> str:
+        rx, ry, rz = _euler_deg(matrix)
+        return (
+            f"Now at ({matrix[9]:.3f}, {matrix[10]:.3f}, {matrix[11]:.3f}) mm, "
+            f"rotation (rx={rx}, ry={ry}, rz={rz}) deg."
         )
 
     def _list_components(self) -> str:
@@ -427,13 +511,13 @@ class AssemblyTools:
         components = []
         for i in range(1, products.Count + 1):
             comp = products.Item(i)
-            pos = comp.Position
-            matrix = [0.0] * 12
             try:
-                pos.GetComponents(matrix)
+                matrix = self._read_position(comp)
             except Exception:
-                pass
-            components.append({
+                matrix = [0.0] * 12
+            degenerate = not any(abs(v) > 1e-12 for v in matrix[:9])
+            rx, ry, rz = _euler_deg(matrix)
+            entry = {
                 "index": i,
                 "name": comp.Name,
                 "part_number": comp.PartNumber,
@@ -442,7 +526,14 @@ class AssemblyTools:
                     "y": round(matrix[10], 3),
                     "z": round(matrix[11], 3),
                 },
-            })
+                "rotation_deg": {"rx": rx, "ry": ry, "rz": rz},
+            }
+            if degenerate:
+                entry["warning"] = (
+                    "Orientation matrix is all zeros (invalid); fix it with "
+                    "catia_set_component_position."
+                )
+            components.append(entry)
 
         if not components:
             return "No components in the active assembly"

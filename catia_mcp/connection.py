@@ -7,6 +7,7 @@ Supports connecting to a running instance or launching a new one.
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 logger = logging.getLogger("catia_mcp")
@@ -82,8 +83,11 @@ def resolve_in_work_body(part: Any) -> Any | None:
 class CATIAConnection:
     """Manages connection to CATIA V5 via COM Automation."""
 
-    # CATIA V5 COM ProgID
-    CATIA_PROGID = "CATIA.Application"
+    # CATIA V5 COM ProgID (used to launch a new instance)
+    CATIA_PROGID = os.environ.get("CATIA_MCP_PROGID", "CATIA.Application")
+    # ProgIDs tried, in order, when attaching to a running session. DELMIA V5
+    # registers itself in the ROT as DELMIA.Application, not CATIA.Application.
+    ATTACH_PROGIDS = tuple(dict.fromkeys((CATIA_PROGID, "DELMIA.Application", "CATIA.Application")))
 
     def __init__(self) -> None:
         self.app: Any | None = None
@@ -123,13 +127,15 @@ class CATIAConnection:
             self._initialized_com = True
 
         # Phase 1: Try to attach to a running CATIA instance
-        try:
-            self.app = win32com.client.GetActiveObject(self.CATIA_PROGID)
+        for progid in self.ATTACH_PROGIDS:
+            try:
+                self.app = win32com.client.GetActiveObject(progid)
+            except Exception:
+                continue
             version = self._get_version()
-            logger.info("Connected to running CATIA V5 instance (%s)", version)
-            return f"Connected to running CATIA V5 instance ({version})"
-        except Exception:
-            logger.info("No running CATIA instance found, launching new one...")
+            logger.info("Connected to running %s instance (%s)", progid, version)
+            return f"Connected to running {self.app.Caption} instance via {progid} ({version})"
+        logger.info("No running CATIA/DELMIA instance found, launching new one...")
 
         # Phase 2: Launch a new CATIA instance
         try:

@@ -6,6 +6,7 @@ Create, open, save, close, and list documents (Part, Product, Drawing).
 from __future__ import annotations
 
 import json
+import os
 from typing import Any
 
 from catia_mcp.connection import CATIAConnection
@@ -162,10 +163,13 @@ class DocumentTools:
         rename_note = ""
         if name:
             try:
-                doc.Part.Name = name
+                # The part number is what the tree, the file name proposal and
+                # the assembly instance names show; Part.Name is read-only on
+                # some releases (V5-6R2022 / DELMIA B32).
+                doc.Product.PartNumber = name
             except Exception as e:
                 rename_note = f" (rename to '{name}' not supported by this CATIA version: {e})"
-        part_name = doc.Part.Name
+        part_name = doc.Product.PartNumber
         self.conn.refresh_display()
         return f"Created new Part document: '{part_name}'{rename_note}"
 
@@ -176,16 +180,16 @@ class DocumentTools:
         rename_note = ""
         if name:
             try:
-                doc.Product.Name = name
+                doc.Product.PartNumber = name
             except Exception as e:
                 rename_note = f" (rename to '{name}' not supported by this CATIA version: {e})"
             else:
-                if doc.Product.Name != name:
+                if doc.Product.PartNumber != name:
                     rename_note = (
                         f" (requested name '{name}' was not applied by CATIA; "
-                        f"kept '{doc.Product.Name}')"
+                        f"kept '{doc.Product.PartNumber}')"
                     )
-        product_name = doc.Product.Name
+        product_name = doc.Product.PartNumber
         self.conn.refresh_display()
         return f"Created new Product (assembly) document: '{product_name}'{rename_note}"
 
@@ -197,18 +201,29 @@ class DocumentTools:
 
     def _save_document(self, file_path: str | None = None) -> str:
         doc = self.conn.active_document
-        if file_path:
-            doc.SaveAs(file_path)
-            return f"Document saved as: {file_path}"
-        else:
+        app = self.conn.app
+        # A file alert (e.g. "file already exists" or a student-edition notice)
+        # opens a modal dialog that blocks COM until it times out and SaveAs
+        # fails; suppress alerts for the duration of the save.
+        previous_alerts = app.DisplayFileAlerts
+        app.DisplayFileAlerts = False
+        try:
+            if file_path:
+                # CATIA rejects forward slashes in SaveAs paths.
+                file_path = os.path.normpath(os.path.abspath(file_path))
+                os.makedirs(os.path.dirname(file_path), exist_ok=True)
+                doc.SaveAs(file_path)
+                return f"Document saved as: {file_path}"
             doc.Save()
             return f"Document '{doc.Name}' saved"
+        finally:
+            app.DisplayFileAlerts = previous_alerts
 
     def _close_document(self, save: bool = False) -> str:
         doc = self.conn.active_document
         name = doc.Name
         if save:
-            doc.Save()
+            self._save_document()
         doc.Close()
         return f"Document '{name}' closed" + (" (saved)" if save else "")
 

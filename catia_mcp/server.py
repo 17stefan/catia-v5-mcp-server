@@ -23,6 +23,7 @@ from catia_mcp.tools.diagnostics import DiagnosticsTools
 from catia_mcp.tools.document import DocumentTools
 from catia_mcp.tools.drawing import DraftingTools
 from catia_mcp.tools.export import ExportTools
+from catia_mcp.tools.factory import FactoryTools
 from catia_mcp.tools.gsd import GSDTools
 from catia_mcp.tools.knowledge import KnowledgeTools
 from catia_mcp.tools.kinematics import KinematicsTools
@@ -92,6 +93,7 @@ READ_ONLY_TOOLS = frozenset(
         "catia_list_edges",
         "catia_list_relations",
         "catia_list_components",
+        "delmia_search_library",
         "catia_list_constraints",
         "catia_gsd_list_elements",
         "catia_sketch_get_geometry",
@@ -118,6 +120,7 @@ class CATIAMCPServer:
         self.assembly_tools = AssemblyTools(self.connection)
         self.measurement_tools = MeasurementTools(self.connection)
         self.export_tools = ExportTools(self.connection)
+        self.factory_tools = FactoryTools(self.connection, self.assembly_tools)
         self._tool_modules = [
             self.document_tools,
             self.sketcher_tools,
@@ -130,6 +133,7 @@ class CATIAMCPServer:
             self.assembly_tools,
             self.measurement_tools,
             self.export_tools,
+            self.factory_tools,
         ]
         self._tool_router: dict[str, Any] = {}
         self._schemas: dict[str, dict] = {}
@@ -187,6 +191,15 @@ class CATIAMCPServer:
             validate(arguments, self._schemas[name])
         except ValidationError as error:
             return failure("INVALID_ARGUMENT", error.message, "validate", False, name)
+        # CATIA's COM file methods (SaveAs, Open, ExportData, CaptureToFile,
+        # AddComponentsFromFiles) reject forward slashes: normalize every
+        # *path argument to an absolute Windows path.
+        arguments = {
+            key: os.path.normpath(os.path.abspath(value))
+            if key.endswith("path") and isinstance(value, str) and value
+            else value
+            for key, value in arguments.items()
+        }
         logger.info("Tool call: %s(%s)", name, arguments)
         stage = "connect"
         try:

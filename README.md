@@ -10,6 +10,55 @@
 
 The first open-source MCP server for CATIA V5. Drive parametric CAD modeling, measurement, drawing export and COM automation in natural language, from any AI agent that speaks MCP.
 
+> **This fork adds DELMIA V5 support** (live-tested on DELMIA V5-6R2022 / B32,
+> Student edition): attach to a running DELMIA session, search the DELMIA
+> resource libraries (robots, conveyors, equipment, facility), model simple
+> equipment in one call, and build factory / automation-cell layouts.
+> Upstream: [daiemon12/catia-v5-mcp-server](https://github.com/daiemon12/catia-v5-mcp-server).
+
+## DELMIA V5 + Claude Code — quick start (Windows)
+
+Requirements: DELMIA V5 (or CATIA V5), Python 3.10+, Git, Claude Code (CLI or desktop app).
+
+```powershell
+git clone https://github.com/17stefan/catia-v5-mcp-server.git
+cd catia-v5-mcp-server
+powershell -ExecutionPolicy Bypass -File .\install_delmia.ps1
+```
+
+The script installs the server, detects DELMIA, registers the `catia-v5` MCP
+server in Claude Code for all projects, and creates a workspace
+(`Desktop\DELMIA_Automatizare`) whose `CLAUDE.md` teaches Claude the workflow.
+Options: `-Workspace <folder>`, `-Python <python.exe>`, `-OverwriteClaudeMd`.
+
+Then open DELMIA, start a **new** Claude Code session in the workspace folder and ask, e.g.:
+
+> Folosește MCP-ul catia-v5 și CLAUDE.md. Fă layout-ul unei celule cu un robot
+> KUKA KR10, o masă de lucru și un conveior de intrare.
+
+**Pe scurt (RO):** clonezi repo-ul, rulezi `install_delmia.ps1`, deschizi DELMIA
+și pornești o sesiune nouă de Claude Code în folderul `DELMIA_Automatizare`.
+
+### What the fork adds
+
+| Tool | What it does |
+|---|---|
+| `delmia_search_library` | Search installed DELMIA libraries (robots from ~25 vendors, weld guns, conveyors, equipment, facility, tooling, humans) and your own library |
+| `delmia_create_equipment_part` | Model an equipment part from boxes/cylinders (with colors) and save it, in one call |
+| `delmia_apply_layout` | Insert, name and place (absolute x/y/z, rx/ry/rz) a whole layout from a list; optionally save |
+| `delmia_export_layout` | Export the current layout (names, source files, positions) as JSON |
+| `delmia_capture_views` | Capture top / iso / front / side views (Z up) as JPG for visual review |
+| `catia_set_component_position` | Absolute placement of one component |
+
+Fixes found on V5-6R2022 (B32): attach via `DELMIA.Application` (DELMIA does not
+register as `CATIA.Application`); read component positions through VBScript
+(pywin32 gets an all-zero matrix, which made `catia_move_component` destroy the
+orientation); suppress file alerts during save (a hidden dialog made `SaveAs`
+fail); normalize `/` in file paths; name new parts through their part number.
+
+Known limitation: DMU clash / clearance analysis through COM crashes DELMIA
+V5-6R2022, so it is intentionally not exposed.
+
 ![Repository traffic](traffic/chart.png)
 
 ## What it does

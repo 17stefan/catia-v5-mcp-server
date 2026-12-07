@@ -4,6 +4,24 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added (DELMIA V5 fork)
+- `delmia_search_library`, `delmia_create_equipment_part`,
+  `delmia_apply_layout`, `delmia_export_layout`, `delmia_capture_views`
+  (`catia_mcp/tools/factory.py`) and `catia_set_component_position`.
+- `install_delmia.ps1`: one-step Windows setup for Claude Code, with a
+  DELMIA workspace template (`templates/delmia-workspace/CLAUDE.md`).
+- `CATIA_MCP_PROGID` env var; attaching also tries `DELMIA.Application`.
+
+### Fixed (DELMIA V5 fork, live-verified on V5-6R2022 / B32)
+- Component positions read as all zeros through pywin32, so
+  `catia_move_component` wrote a zero orientation matrix and
+  `catia_list_components` always reported 0,0,0: positions are now read via
+  `SystemService.Evaluate`; list also reports rotations.
+- `catia_save_document` failed on a hidden file-alert dialog and on paths
+  with forward slashes: alerts are suppressed while saving and every `*path`
+  argument is normalized to an absolute Windows path.
+- `catia_new_part` / `catia_new_product` names now set the part number.
+
 ### Fixed
 - **Features were always created in PartBody**: `get_active_part_body`
   now returns the body that is in work, whether the in-work object is a
