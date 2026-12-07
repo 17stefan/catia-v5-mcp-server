@@ -5,7 +5,8 @@
 .DESCRIPTION
     1. Installs this package (and pywin32, mcp) into the chosen Python.
     2. Detects DELMIA V5 (falls back to CATIA V5) from the COM registry.
-    3. Registers the "catia-v5" MCP server in Claude Code (user scope, all projects).
+    3. Registers the "catia-v5" MCP server in Claude Code (if its CLI is installed)
+       and in Claude Desktop (chat app).
     4. Creates a DELMIA workspace folder with a CLAUDE.md that tells Claude
        how to model equipment and build layouts.
 
@@ -79,42 +80,52 @@ if ((Test-Path $ClaudeMd) -and -not $OverwriteClaudeMd) {
     Write-Host "Wrote $ClaudeMd"
 }
 
-# --- 4. Register in Claude Code ----------------------------------------------
-Write-Step "Registering the 'catia-v5' MCP server in Claude Code"
+# --- 4. Register in Claude Code and Claude Desktop -------------------------------
 $Library = Join-Path $Workspace "biblioteca"
 $claude = Get-Command claude -ErrorAction SilentlyContinue
 if ($claude) {
+    Write-Step "Registering the 'catia-v5' MCP server in Claude Code"
     & claude mcp remove catia-v5 -s user 2>$null | Out-Null
     & claude mcp add --scope user catia-v5 -e "CATIA_MCP_PROGID=$ProgId" -e "DELMIA_USER_LIBRARY=$Library" '--' "$PyExe" -m catia_mcp
     if ($LASTEXITCODE -ne 0) { throw "claude mcp add failed." }
-} else {
-    # No CLI (e.g. only the Claude desktop app): write the user config directly.
-    $cfg = Join-Path $env:USERPROFILE ".claude.json"
-    $py = @"
-import json, os, sys
-path, exe, progid, lib = sys.argv[1:5]
-data = {}
-if os.path.exists(path):
-    with open(path, encoding="utf-8") as fh:
-        data = json.load(fh)
-data.setdefault("mcpServers", {})["catia-v5"] = {
-    "type": "stdio", "command": exe, "args": ["-m", "catia_mcp"],
-    "env": {"CATIA_MCP_PROGID": progid, "DELMIA_USER_LIBRARY": lib},
 }
-with open(path, "w", encoding="utf-8") as fh:
-    json.dump(data, fh, indent=2)
-print("Updated", path)
-"@
-    & $PyExe -c $py $cfg $PyExe $ProgId $Library
-    if ($LASTEXITCODE -ne 0) { throw "Could not update $cfg." }
-}
+
+# Claude Desktop (chat app, works on every plan). The Python code goes through
+# stdin: Windows PowerShell 5.1 strips the quotes of native-command arguments.
+Write-Step "Registering the 'catia-v5' MCP server in Claude Desktop (if installed)"
+$py = @'
+import glob, json, os, sys
+exe, progid, lib = sys.argv[1:4]
+entry = {"command": exe, "args": ["-m", "catia_mcp"],
+         "env": {"CATIA_MCP_PROGID": progid, "DELMIA_USER_LIBRARY": lib}}
+paths = glob.glob(os.path.expandvars(
+    r"%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\claude_desktop_config.json"))
+classic = os.path.expandvars(r"%APPDATA%\Claude\claude_desktop_config.json")
+if os.path.isdir(os.path.dirname(classic)) or not paths:
+    paths.append(classic)
+for path in dict.fromkeys(paths):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    data = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8-sig") as fh:
+            text = fh.read().strip()
+        data = json.loads(text) if text else {}
+    data.setdefault("mcpServers", {})["catia-v5"] = entry
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2)
+    print("Configured", path)
+'@
+$py | & $PyExe - $PyExe $ProgId $Library
+if ($LASTEXITCODE -ne 0) { throw "Could not update the Claude Desktop config." }
 
 # --- Done ----------------------------------------------------------------------
 Write-Step "Done"
 Write-Host @"
 Next steps:
   1. Open DELMIA V5 (optional: the first tool call can start it, ~30 s).
-  2. Start a NEW Claude Code session in: $Workspace
+  2. Claude Desktop: quit it fully (tray icon > Quit) and reopen; paste
+     $Workspace\CLAUDE.md at the start of a chat.
+     Claude Code: start a NEW session in: $Workspace
   3. Ask, for example:
        Foloseste MCP-ul catia-v5 si CLAUDE.md. Fa layout-ul unei celule cu un
        robot KUKA KR10, o masa de lucru si un conveior de intrare.

@@ -27,11 +27,14 @@ powershell -ExecutionPolicy Bypass -File .\install_delmia.ps1
 ```
 
 The script installs the server, detects DELMIA, registers the `catia-v5` MCP
-server in Claude Code for all projects, and creates a workspace
+server in Claude Code (if its CLI is installed) and in the Claude Desktop chat
+app (any plan, Free included), and creates a workspace
 (`Desktop\DELMIA_Automatizare`) whose `CLAUDE.md` teaches Claude the workflow.
 Options: `-Workspace <folder>`, `-Python <python.exe>`, `-OverwriteClaudeMd`.
 
-Then open DELMIA, start a **new** Claude Code session in the workspace folder and ask, e.g.:
+Then open DELMIA and either start a **new** Claude Code session in the
+workspace folder, or fully quit and reopen Claude Desktop and paste the
+workspace `CLAUDE.md` at the start of a chat. Ask, e.g.:
 
 > Folosește MCP-ul catia-v5 și CLAUDE.md. Fă layout-ul unei celule cu un robot
 > KUKA KR10, o masă de lucru și un conveior de intrare.
