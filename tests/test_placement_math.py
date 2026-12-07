@@ -35,3 +35,14 @@ def test_rotation_is_orthonormal():
         dot = sum(x * y for x, y in zip(axes[a], axes[b]))
         assert dot == pytest.approx(1.0 if a == b else 0.0, abs=1e-12)
     assert math.isclose(_euler_deg(m)[2], 251 - 360, abs_tol=1e-6)
+
+
+def test_layout_toolset_is_small_and_complete(monkeypatch):
+    from catia_mcp.server import LAYOUT_TOOLS, CATIAMCPServer
+
+    full = CATIAMCPServer()
+    assert LAYOUT_TOOLS <= set(full._tool_router), LAYOUT_TOOLS - set(full._tool_router)
+    monkeypatch.setenv("CATIA_MCP_TOOLSET", "layout")
+    small = CATIAMCPServer()
+    assert set(small._tool_router) == LAYOUT_TOOLS
+    assert len(LAYOUT_TOOLS) <= 40

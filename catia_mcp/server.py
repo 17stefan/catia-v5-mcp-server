@@ -103,9 +103,34 @@ READ_ONLY_TOOLS = frozenset(
 )
 
 
+# CATIA_MCP_TOOLSET=layout: a reduced tool set for agents that cap the number
+# of tools (Cursor ~40, GitHub Copilot 128 across all servers) and to save
+# context in chat apps. Enough for equipment modeling and DELMIA layouts.
+LAYOUT_TOOLS = frozenset(
+    {
+        "catia_connect", "catia_disconnect", "catia_diagnose",
+        "catia_new_part", "catia_new_product", "catia_open_document",
+        "catia_save_document", "catia_close_document", "catia_list_documents",
+        "catia_get_active_document_info",
+        "catia_create_sketch", "catia_sketch_line", "catia_sketch_rectangle",
+        "catia_sketch_centered_rectangle", "catia_sketch_circle", "catia_sketch_arc",
+        "catia_close_sketch",
+        "catia_pad", "catia_pocket", "catia_shaft", "catia_fillet", "catia_chamfer",
+        "catia_list_features",
+        "catia_add_component", "catia_add_new_part", "catia_list_components",
+        "catia_set_component_position", "catia_move_component",
+        "catia_set_view", "catia_fit_all", "catia_screenshot",
+        "delmia_search_library", "delmia_create_equipment_part", "delmia_apply_layout",
+        "delmia_export_layout", "delmia_capture_views",
+    }
+)
+
 class CATIAMCPServer:
-    def __init__(self, read_only: bool = False) -> None:
+    def __init__(self, read_only: bool = False, toolset: str | None = None) -> None:
         self.read_only = read_only
+        self.toolset = (toolset or os.environ.get("CATIA_MCP_TOOLSET", "full")).strip().lower()
+        if self.toolset not in {"full", "layout"}:
+            raise ValueError(f"Unknown CATIA_MCP_TOOLSET '{self.toolset}' (use full or layout)")
         self.server = Server("catia-v5-mcp")
         self.connection = CATIAConnection()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="catia-sta")
@@ -143,6 +168,8 @@ class CATIAMCPServer:
                 if name in self._tool_router:
                     raise ValueError(f"Duplicate tool: {name}")
                 if read_only and name not in READ_ONLY_TOOLS:
+                    continue
+                if self.toolset == "layout" and name not in LAYOUT_TOOLS:
                     continue
                 self._tool_router[name] = module
                 self._schemas[name] = definition["inputSchema"]

@@ -11,6 +11,12 @@ All notable changes to this project are documented here.
 - `install_delmia.ps1`: one-step Windows setup for Claude Code, with a
   DELMIA workspace template (`templates/delmia-workspace/CLAUDE.md`).
 - `CATIA_MCP_PROGID` env var; attaching also tries `DELMIA.Application`.
+- Multi-agent setup: `scripts/register_mcp_clients.py` (Claude Code, Claude
+  Desktop incl. Microsoft Store installs, Cursor, VS Code Copilot, Cline,
+  Windsurf, Gemini CLI, Antigravity, Codex), used by `install_delmia.ps1`;
+  workspace instructions as `AGENTS.md`/`CLAUDE.md`/`GEMINI.md`;
+  Romanian install guide `docs/INSTALARE.md`.
+- `CATIA_MCP_TOOLSET=layout`: 36-tool set for agents with tool limits.
 
 ### Fixed (DELMIA V5 fork, live-verified on V5-6R2022 / B32)
 - Component positions read as all zeros through pywin32, so

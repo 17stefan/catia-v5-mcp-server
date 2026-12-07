@@ -16,9 +16,13 @@ The first open-source MCP server for CATIA V5. Drive parametric CAD modeling, me
 > equipment in one call, and build factory / automation-cell layouts.
 > Upstream: [daiemon12/catia-v5-mcp-server](https://github.com/daiemon12/catia-v5-mcp-server).
 
-## DELMIA V5 + Claude Code — quick start (Windows)
+## DELMIA V5 + AI agents — quick start (Windows)
 
-Requirements: DELMIA V5 (or CATIA V5), Python 3.10+, Git, Claude Code (CLI or desktop app).
+**📘 Ghid complet de instalare în română: [docs/INSTALARE.md](docs/INSTALARE.md)**
+
+Works with Claude Code, Claude Desktop (any plan, Free included), Cursor,
+VS Code (GitHub Copilot), Cline, Windsurf, Gemini CLI, Google Antigravity and
+OpenAI Codex. Requirements: DELMIA V5 (or CATIA V5), Python 3.10+, one of those agents.
 
 ```powershell
 git clone https://github.com/17stefan/catia-v5-mcp-server.git
@@ -26,21 +30,21 @@ cd catia-v5-mcp-server
 powershell -ExecutionPolicy Bypass -File .\install_delmia.ps1
 ```
 
-The script installs the server, detects DELMIA, registers the `catia-v5` MCP
-server in Claude Code (if its CLI is installed) and in the Claude Desktop chat
-app (any plan, Free included), and creates a workspace
-(`Desktop\DELMIA_Automatizare`) whose `CLAUDE.md` teaches Claude the workflow.
-Options: `-Workspace <folder>`, `-Python <python.exe>`, `-OverwriteClaudeMd`.
+The script installs the server, detects DELMIA, creates a workspace
+(`Desktop\DELMIA_Automatizare`) with agent instructions (`AGENTS.md`,
+`CLAUDE.md`, `GEMINI.md`), and registers the `catia-v5` MCP server in **every
+agent it detects** (config files are backed up to `.bak` first). Agents with
+tool limits (Cursor, Copilot, Windsurf, Antigravity) and Claude Desktop get the
+reduced `layout` tool set (36 tools, `CATIA_MCP_TOOLSET=layout`).
+Options: `-Clients cursor,codex|all`, `-Toolset full|layout`, `-Workspace <folder>`,
+`-Python <python.exe>`, `-OverwriteClaudeMd`. Single agent, without the rest:
+`python scriptsegister_mcp_clients.py --clients cursor`.
 
-Then open DELMIA and either start a **new** Claude Code session in the
-workspace folder, or fully quit and reopen Claude Desktop and paste the
-workspace `CLAUDE.md` at the start of a chat. Ask, e.g.:
+Then restart the agent, open DELMIA, open the workspace folder in the agent
+(chat apps: paste `AGENTS.md` first) and ask, e.g.:
 
-> Folosește MCP-ul catia-v5 și CLAUDE.md. Fă layout-ul unei celule cu un robot
+> Folosește MCP-ul catia-v5 și AGENTS.md. Fă layout-ul unei celule cu un robot
 > KUKA KR10, o masă de lucru și un conveior de intrare.
-
-**Pe scurt (RO):** clonezi repo-ul, rulezi `install_delmia.ps1`, deschizi DELMIA
-și pornești o sesiune nouă de Claude Code în folderul `DELMIA_Automatizare`.
 
 ### What the fork adds
 

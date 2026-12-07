@@ -1,4 +1,8 @@
-# DELMIA Automatizare — instrucțiuni pentru Claude
+# DELMIA Automatizare — instrucțiuni pentru agentul AI
+
+Fișierul e copiat ca `CLAUDE.md` (Claude Code), `AGENTS.md` (Codex, Cursor,
+Copilot, Windsurf, Antigravity) și `GEMINI.md` (Gemini CLI). În aplicațiile de
+chat (Claude Desktop, ChatGPT) se lipește la începutul conversației.
 
 Aici se modelează echipamente și se fac layout-uri 3D de celule automatizate în
 **DELMIA V5**, prin serverul MCP `catia-v5`
@@ -49,6 +53,8 @@ Aici se modelează echipamente și se fac layout-uri 3D de celule automatizate �
    zone de siguranță, raza robotului) le calculezi din coordonate și din
    amprentele ținute în JSON.
 6. Iterează până respectă specificația, apoi rezumă utilizatorului ce s-a făcut.
+   Dacă nu poți citi imaginile din `screenshots/`, cere-i utilizatorului să le
+   verifice și să-ți spună ce e greșit.
 
 ## Format layout JSON
 Câmpurile în plus (`footprint_mm`, `note`) sunt ignorate de unealtă, dar ajută
@@ -77,5 +83,5 @@ la calculul distanțelor. Căile vin din `delmia_search_library`.
   același nume e suprascris.
 - Cu licența Student, fișierele salvate sunt marcate ca student.
 - După modificări în codul MCP, rulează testele
-  (`python -m pytest -q tests` în `{{SERVER_DIR}}`) și repornește sesiunea
-  Claude Code, ca să se reîncarce uneltele.
+  (`python -m pytest -q tests` în `{{SERVER_DIR}}`) și repornește agentul
+  (sesiune nouă), ca să se reîncarce uneltele.
